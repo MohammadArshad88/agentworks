@@ -17,7 +17,7 @@ build/
 # Data / local services (Phase 2+)
 data/*.pdf
 data/*.txt
-!data/README.md
+data/vector_store.db
 pgdata/
 redisdata/
 
