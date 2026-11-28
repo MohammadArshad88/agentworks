@@ -1,0 +1,27 @@
+# Secrets / env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Data / local services (Phase 2+)
+data/*.pdf
+data/*.txt
+!data/README.md
+pgdata/
+redisdata/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
