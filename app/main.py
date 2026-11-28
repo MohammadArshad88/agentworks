@@ -1,19 +1,31 @@
-"""AgentWorks FastAPI application — Phase 1 skeleton.
+"""AgentWorks FastAPI application — Phase 2.
 
-What exists in Phase 1:
+What exists in Phase 2:
 - GET /        — service info
 - GET /health — health check (used by Docker / deployment)
 - GET /docs   — automatic OpenAPI docs (FastAPI built-in)
+- POST /ingest, POST /ingest/sample, GET /ingest/status — RAG ingestion
+- POST /ask, POST /chat — LangGraph agent (planner → retrieval →
+  executor → reviewer), answers with source citations
+- GET /sessions, GET /sessions/{id} — session memory
+- GET /approvals, POST /approvals/{id}/approve|reject — human approval
+  gate for sensitive actions (send email, refund, delete)
 
 What does NOT exist yet (later phases):
-- /chat, RAG, LangGraph agent, tools, approval gate (Phase 2)
-- database / vector store / Redis wiring (Phases 2-3)
+- React chat UI (Phase 3)
+- PostgreSQL + pgvector as the live vector store (Phase 3 option;
+  the local SQLite store is the Phase 2 default)
+- Agent evals / cost tracking (Phase 3)
+- Deployment / live demo (Phase 4)
 """
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 
 from app import __version__
+from app.api import approvals as approvals_router
+from app.api import ask as ask_router
+from app.api import ingest as ingest_router
 from app.api.health import router as health_router
 from app.core.config import settings
 from app.core.logging import setup_logging
@@ -26,6 +38,9 @@ app = FastAPI(
     version=__version__,
 )
 app.include_router(health_router)
+app.include_router(ingest_router.router)
+app.include_router(ask_router.router)
+app.include_router(approvals_router.router)
 
 
 @app.get("/")
