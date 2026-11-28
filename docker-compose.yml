@@ -1,11 +1,13 @@
-# AgentWorks — Phase 1
+# AgentWorks — Phase 2
 # Run: docker compose up --build
 # API: http://localhost:8000  |  Docs: http://localhost:8000/docs
 #
-# The postgres (pgvector) and redis services are declared here as
-# placeholders for Phases 2-3. They are commented out in Phase 1 because
-# no code connects to them yet — uncomment them when the RAG / memory
-# layers land, and set DATABASE_URL / REDIS_URL in .env accordingly.
+# Phase 2 default: the API runs on its own, with the local SQLite
+# vector store (data/vector_store.db) and Ollama on the host, or the
+# hash-embedding fallback if Ollama is not running. The services below
+# are the production options — uncomment them when the PostgreSQL +
+# pgvector store, Redis session memory, or a containerised Ollama are
+# wired in, and set DATABASE_URL / REDIS_URL / OLLAMA_BASE_URL in .env.
 services:
   api:
     build: .
@@ -20,7 +22,7 @@ services:
     #   - db
     #   - redis
 
-  # db:  # Phase 2-3: PostgreSQL + pgvector
+  # db:  # Phase 3: PostgreSQL + pgvector (production vector store)
   #   image: pgvector/pgvector:pg16
   #   environment:
   #     POSTGRES_USER: agentworks
@@ -38,6 +40,14 @@ services:
   #   volumes:
   #     - redisdata:/data
 
+  # ollama:  # Optional: Ollama in Docker instead of on the host
+  #   image: ollama/ollama:latest
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+
 # volumes:
 #   pgdata:
 #   redisdata:
+#   ollama_data:
