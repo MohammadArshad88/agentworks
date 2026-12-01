@@ -4,12 +4,12 @@ A production-style AI agent: answers questions from company documents via
 RAG with source citations, and completes multi-step tasks through tools,
 with human approval for sensitive actions.
 
-> **Status: Phase 2 — RAG + LangGraph agent (in review).** The agent
-> answers from ingested documents, looks up records, creates tickets,
-> and pauses sensitive actions for human approval. The full
+> **Status: Phase 3 — evals, metrics, React UI, pgvector option (in review).**
+> The agent answers from ingested documents, looks up records, creates
+> tickets, and pauses sensitive actions for human approval. The full
 > specification, recruiter screening guide, build plan, and interview
 > basics are in the approved project document
-> (`ai-agent-portfolio-project-document.pdf`). Phase 2 is built locally;
+> (`ai-agent-portfolio-project-document.pdf`). Phase 3 is built locally;
 > nothing is pushed until Mohammad reviews it.
 
 ## Repository name
@@ -26,14 +26,15 @@ User request → FastAPI API → LangGraph agent (planner → retrieval → exec
                  → approval gate if sensitive → answer with sources
 ```
 
-| Layer | Phase 2 status |
+| Layer | Phase 3 status |
 |---|---|
-| Interface + API (FastAPI) | ✅ `/`, `/health`, `/docs`, `/ask`, `/chat`, `/ingest`, `/sessions`, `/approvals` |
+| Interface + API (FastAPI) | ✅ `/`, `/health`, `/docs`, `/ask`, `/chat`, `/ingest`, `/sessions`, `/approvals`, `/metrics`, `/stats` |
+| React UI | ✅ Minimal chat UI in `frontend/` (Vite, port 3000, proxies to :8000): chat + citations, approval approve/reject, session list, metrics panel |
 | Agent (LangGraph) | ✅ Planner → retrieval → executor → reviewer (`app/agent/graph.py`) |
-| Knowledge / RAG | ✅ Chunking, embeddings, SQLite vector store, citations |
+| Knowledge / RAG | ✅ Chunking, embeddings, SQLite vector store, citations; pgvector store behind `DATABASE_URL` |
 | Tools + human approval | ✅ Record lookup, ticket create, email draft; send / refund / delete need approval |
-| Data | ✅ Local SQLite store + in-memory sample records; PostgreSQL + pgvector is the production option in `docker-compose.yml` |
-| Operations (tests, Docker, CI) | ✅ 17 pytest tests, ruff clean; Docker files present, not yet tested |
+| Data | ✅ Local SQLite store + in-memory sample records; PostgreSQL + pgvector is the live option when `DATABASE_URL` is set |
+| Operations (tests, Docker, CI) | ✅ 32 pytest tests, ruff clean, evals (10 golden cases, 100%); Docker compose wires api + pgvector db; CI runs lint + tests + evals + live pgvector test |
 
 Full architecture and the 6-layer diagram are in `docs/architecture.md`
 and in the project document (pages 3–4).
@@ -46,10 +47,11 @@ agentworks/
 │   ├── main.py           # app factory, routes, error handling
 │   ├── core/
 │   │   ├── config.py     # settings from env vars (pydantic-settings)
-│   │   └── logging.py    # structured logging setup
+│   │   ├── logging.py    # structured logging setup
+│   │   └── metrics.py    # per-request log (SQLite) + summary
 │   ├── agent/
 │   │   └── graph.py      # LangGraph planner → retrieval → executor → reviewer
-│   ├── rag/              # chunking, embeddings, SQLite vector store, ingestion, Ollama LLM
+│   ├── rag/              # chunking, embeddings, SQLite + pgvector stores, ingestion, Ollama LLM
 │   ├── tools/
 │   │   └── records.py    # record lookup, tickets, email (sensitive tools flagged)
 │   ├── memory/
@@ -60,14 +62,21 @@ agentworks/
 │       ├── health.py     # GET /health
 │       ├── ingest.py     # POST /ingest, POST /ingest/sample, GET /ingest/status
 │       ├── ask.py        # POST /ask, POST /chat, GET /sessions
+│       ├── metrics.py    # GET /metrics, GET /stats
 │       └── approvals.py  # GET /approvals, POST /approvals/{id}/approve|reject
 ├── data/
 │   └── docs/             # 3 sample company documents (fictional, no real data)
-├── tests/                # pytest suite (health, RAG, agent, approval gate)
+├── evals/                # golden test set + runner + report
+│   ├── golden.json       # 10 cases (returns, shipping, lookup, ticket, refund, refusal)
+│   └── run_evals.py      # accuracy / citation coverage / refusal rate
+├── frontend/             # React chat UI (Vite, port 3000 → proxies to :8000)
+│   ├── src/App.jsx       # chat, citations, approval buttons, sessions, metrics
+│   └── vite.config.js    # dev server + API proxy
+├── tests/                # pytest suite (health, RAG, agent, approval gate, metrics, evals, pgvector)
 ├── docs/
 │   └── architecture.md
 ├── Dockerfile
-├── docker-compose.yml    # api now; db (pgvector) + redis + ollama documented options
+├── docker-compose.yml    # api + pgvector db wired; redis + ollama documented options
 ├── .env.example          # copy to .env; never commit a real .env
 ├── requirements.txt
 ├── pyproject.toml
@@ -122,13 +131,37 @@ Then open:
 ```bash
 docker compose up --build
 # API at http://localhost:8000 — same endpoints as above
+# Postgres (pgvector) at localhost:5432
 ```
 
-Docker is not available in every environment; the Python path above is
-the verified one for Phases 1–2. The `db` (PostgreSQL + pgvector),
-`redis`, and `ollama` services in `docker-compose.yml` are commented
-out — they are the production options, not wired into the Phase 2
-default run.
+`docker compose up` starts the API and the PostgreSQL + pgvector
+database. By default the API still uses the local SQLite store — set
+`DATABASE_URL=postgresql://agentworks:agentworks@localhost:5432/agentworks`
+in `.env` (see `.env.example`) and restart, and the API uses pgvector
+as its live vector store instead. If Postgres is unreachable, the API
+logs a warning and falls back to SQLite rather than failing to start.
+Ollama is expected on the host (`host.docker.internal:11434`); pull
+the models on the host first, or uncomment the `ollama` service in
+`docker-compose.yml` and set `OLLAMA_BASE_URL=http://ollama:11434`.
+
+Docker was not run in this VM (no Docker there); it still needs
+testing on a PC with Docker Desktop.
+
+### React UI
+
+```bash
+# Terminal 1 — backend on :8000 (as above)
+# Terminal 2 — frontend
+cd frontend
+npm install
+npm run dev
+# Open http://localhost:3000
+```
+
+The chat UI shows answers with citations and the tools the agent ran,
+approve/reject buttons when an answer pauses for human approval, the
+session list, and a metrics panel. The Vite dev server proxies API
+calls to `http://localhost:8000`, so the backend must be running.
 
 ## Try it
 
@@ -165,44 +198,105 @@ ORD-1003. All fictional sample data.
 
 ```bash
 pytest -q
-ruff check app tests
+ruff check app tests evals
+python evals/run_evals.py
 ```
 
-Phase 2: 17 tests — 2 health smoke tests, 6 RAG tests (chunking,
+Phase 3: 32 tests — 2 health smoke tests, 6 RAG tests (chunking,
 ingestion, retrieval/citations, no-relevant-doc), 4 agent tests
 (happy path, order lookup + ticket, session memory, /chat alias),
 5 approval-gate tests (blocked without approval, runs after approval,
-reject runs nothing, refund, 404). Tests use an in-memory vector
-store and the hash embedding, so they run with no Ollama, no Docker,
-and no network.
+reject runs nothing, refund, 404), 4 metrics tests (`/metrics`,
+`/stats`, approval counts, store summary), 5 eval-scoring tests,
+6 mocked pgvector tests (SQL, fallback to SQLite, missing psycopg),
+plus 1 live pgvector test that is skipped unless
+`PGVECTOR_TEST_URL` is set. Tests use an in-memory vector store and
+the hash embedding, so they run with no Ollama, no Docker, and no
+network.
+
+## Evals
+
+```bash
+python evals/run_evals.py
+```
+
+Runs the 10-case golden set in `evals/golden.json` (return windows
+30d opened / 60d unopened, shipping, order lookup, duplicate-charge
+ticket, refund pausing for approval, support hours, damaged-item
+ticket, and one question with no evidence that must be refused) and
+writes `evals/report.json`. Latest run: accuracy 100%, citation
+coverage 100%, refusal rate 100%. CI fails the run if accuracy or
+citation coverage drops below 80% or refusal rate below 100%.
+Details in `evals/README.md`.
+
+## Metrics / cost tracking
+
+Every `/ask` and `/chat` run is logged to a local SQLite file
+(`data/metrics.db`, gitignored) with latency, whether the LLM was
+used, the embedding mode, retrieval scores, and tool calls, and a
+matching `request_log` line goes to stdout.
+
+```bash
+curl http://localhost:8000/metrics
+# {"requests": 1, "avg_latency_ms": 134.33, "llm_used_requests": 0,
+#  "embedding_modes": {"hash": 1}, "approvals": {"pending": 0, ...},
+#  "recent": [{...}]}
+```
+
+`GET /stats` returns the same summary. No external service is
+involved; with Ollama running locally there is no per-request cost
+to track beyond latency and LLM use.
 
 ## Configuration
 
 All settings come from environment variables (see `.env.example`).
-Phase 2 uses `APP_NAME`, `ENVIRONMENT`, `LOG_LEVEL`, `API_HOST`,
+Phase 3 uses `APP_NAME`, `ENVIRONMENT`, `LOG_LEVEL`, `API_HOST`,
 `API_PORT`, plus `LLM_PROVIDER` (default `ollama`), `LLM_MODEL`
 (default `llama3.1:8b`), `OLLAMA_BASE_URL`
 (default `http://localhost:11434`), `OLLAMA_EMBEDDING_MODEL`
 (default `nomic-embed-text`), `EMBEDDING_MODE` (`auto` | `ollama` |
-`hash`), `VECTOR_STORE_PATH` (default `data/vector_store.db`),
-`TOP_K` (default 4). LLM keys, `DATABASE_URL`, and `REDIS_URL` are
-placeholders for later phases — a missing LLM key does **not** stop
-the API from starting, and Ollama needs no key at all.
+`hash`), `EMBEDDING_DIM` (384 for the hash embedding, 768 for
+`nomic-embed-text` — must match the embedder, and is the pgvector
+column width when `DATABASE_URL` is set), `VECTOR_STORE_PATH`
+(default `data/vector_store.db`), `TOP_K` (default 4),
+`METRICS_DB_PATH` (default `data/metrics.db`), and `DATABASE_URL`
+(unset by default — set it to a Postgres URL to use the pgvector
+store; a missing LLM key does **not** stop the API from starting,
+and Ollama needs no key at all).
 
-## What Phase 2 covers vs what comes next
+## PostgreSQL + pgvector
+
+`app/rag/pgvector_store.py` implements the same store interface as
+the SQLite store (`add_chunks`, `search`, counts), so the agent and
+API never know which store is behind them. It is selected in
+`app/state.py`: `DATABASE_URL` set → pgvector tried first, falling
+back to SQLite with a warning if Postgres cannot be reached;
+`DATABASE_URL` unset → SQLite. The schema is one `chunks` table with
+a `vector(dim)` column, ranked with pgvector cosine distance
+(`<=>`). `docker-compose.yml` runs the `pgvector/pgvector:pg16`
+database; CI runs the live round-trip test against it. Postgres is
+never required to run the API.
+
+## What Phase 3 covers vs what comes next
 
 **Phase 1:** project scaffold, FastAPI skeleton with health/docs,
 env-based config, logging, error handling, Docker + compose skeleton,
 CI skeleton, passing smoke tests. Verified on Mohammad's PC.
 
-**Phase 2 (this):** RAG ingestion + search with citations (SQLite
+**Phase 2:** RAG ingestion + search with citations (SQLite
 vector store, Ollama embeddings with a local hash fallback), LangGraph
 planner → retrieval → executor → reviewer, record-lookup + ticket +
 email-draft tools, human-approval gate for send / refund / delete,
 in-memory session memory (Redis optional), 17 passing tests.
 
-**Phase 3:** agent evals, logging/cost tracking, React UI,
-PostgreSQL + pgvector as the live vector store, Docker/CI hardening.
+**Phase 3 (this):** agent evals (10-case golden set, 100% accuracy /
+citation coverage / refusal rate), logging + cost tracking
+(`GET /metrics`, `/stats`, local SQLite request log), React chat UI
+(`frontend/`, Vite, port 3000), PostgreSQL + pgvector as the live
+vector store option behind `DATABASE_URL` (SQLite stays the default),
+Docker/CI hardening (compose wires api + pgvector db, Dockerfile
+healthcheck + sample docs, CI runs lint + tests + evals + live
+pgvector test). 32 tests passing, ruff clean.
 
 **Phase 4:** deployment, demo, staged publishing to GitHub
 — only after Mohammad's final review.
