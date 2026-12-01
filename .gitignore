@@ -18,6 +18,10 @@ build/
 data/*.pdf
 data/*.txt
 data/vector_store.db
+data/metrics.db
+evals/report.json
+frontend/node_modules/
+frontend/dist/
 pgdata/
 redisdata/
 
