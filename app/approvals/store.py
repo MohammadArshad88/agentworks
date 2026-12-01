@@ -60,6 +60,14 @@ class ApprovalStore:
             if request["status"] == "pending"
         ]
 
+    def counts(self) -> dict:
+        """Approval totals by status (used by GET /metrics)."""
+        totals = {"pending": 0, "approved": 0, "rejected": 0}
+        for request in self._requests.values():
+            totals[request["status"]] = totals.get(request["status"], 0) + 1
+        totals["total"] = sum(totals.values())
+        return totals
+
     def decide(self, approval_id: str, approve: bool) -> dict | None:
         """Approve (execute) or reject (do nothing). Returns the request."""
         request = self._requests.get(approval_id)
