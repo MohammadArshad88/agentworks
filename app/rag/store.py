@@ -37,6 +37,8 @@ CREATE INDEX IF NOT EXISTS idx_chunks_doc ON chunks(doc_id);
 class VectorStore:
     """SQLite-backed chunk store with cosine-similarity search."""
 
+    store_type = "sqlite"
+
     def __init__(self, path: str = "data/vector_store.db") -> None:
         self.path = path
         if path != ":memory:":
