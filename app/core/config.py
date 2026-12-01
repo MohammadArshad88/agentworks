@@ -41,5 +41,8 @@ class Settings(BaseSettings):
     database_url: str = ""
     redis_url: str = ""
 
+    # --- Phase 3: per-request metrics log (local SQLite file) ---
+    metrics_db_path: str = "data/metrics.db"
+
 
 settings = Settings()
