@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentworks"
-version = "0.1.0"
-description = "AgentWorks — a production-style AI agent with RAG, tool-calling, and human-in-the-loop approval (Phase 2: RAG + LangGraph agent)."
+version = "0.3.0"
+description = "AgentWorks — a production-style AI agent with RAG, tool-calling, and human-in-the-loop approval (Phase 3: evals, metrics, React UI, pgvector option)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
@@ -14,6 +14,7 @@ dependencies = [
     "pydantic>=2.7",
     "pydantic-settings>=2.6",
     "httpx>=0.27",
+    "psycopg[binary]>=3.2",
     "langgraph>=0.2",
 ]
 
