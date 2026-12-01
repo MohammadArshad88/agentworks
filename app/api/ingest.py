@@ -73,4 +73,5 @@ def ingest_status() -> dict:
         "ollama_reachable": ollama_reachable(settings.ollama_base_url),
         "ollama_model": settings.llm_model,
         "vector_store": settings.vector_store_path,
+        "vector_store_type": getattr(store, "store_type", "sqlite"),
     }
