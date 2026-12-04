@@ -4,14 +4,6 @@ A production-style AI agent: answers questions from company documents via
 RAG with source citations, and completes multi-step tasks through tools,
 with human approval for sensitive actions.
 
-> **Status: Phase 4 — streaming answers, favicon, deployment-ready (in review).**
-> The agent answers from ingested documents, looks up records, creates
-> tickets, and pauses sensitive actions for human approval. The full
-> specification, recruiter screening guide, build plan, and interview
-> basics are in the approved project document
-> (`ai-agent-portfolio-project-document.pdf`). Phase 4 is built on `aw_dev`;
-> nothing is pushed to `main` until Mohammad reviews it and says so.
-
 ## Repository name
 
 The repository is named **`agentworks`** — lowercase, one word — everywhere:
