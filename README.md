@@ -4,13 +4,13 @@ A production-style AI agent: answers questions from company documents via
 RAG with source citations, and completes multi-step tasks through tools,
 with human approval for sensitive actions.
 
-> **Status: Phase 3 — evals, metrics, React UI, pgvector option (in review).**
+> **Status: Phase 4 — streaming answers, favicon, deployment-ready (in review).**
 > The agent answers from ingested documents, looks up records, creates
 > tickets, and pauses sensitive actions for human approval. The full
 > specification, recruiter screening guide, build plan, and interview
 > basics are in the approved project document
-> (`ai-agent-portfolio-project-document.pdf`). Phase 3 is built locally;
-> nothing is pushed until Mohammad reviews it.
+> (`ai-agent-portfolio-project-document.pdf`). Phase 4 is built on `aw_dev`;
+> nothing is pushed to `main` until Mohammad reviews it and says so.
 
 ## Repository name
 
@@ -28,13 +28,13 @@ User request → FastAPI API → LangGraph agent (planner → retrieval → exec
 
 | Layer | Phase 3 status |
 |---|---|
-| Interface + API (FastAPI) | ✅ `/`, `/health`, `/docs`, `/ask`, `/chat`, `/ingest`, `/sessions`, `/approvals`, `/metrics`, `/stats` |
-| React UI | ✅ Minimal chat UI in `frontend/` (Vite, port 3000, proxies to :8000): chat + citations, approval approve/reject, session list, metrics panel |
+| Interface + API (FastAPI) | ✅ `/`, `/health`, `/docs`, `/ask`, `/ask/stream` (SSE), `/chat`, `/ingest`, `/sessions`, `/approvals`, `/metrics`, `/stats` |
+| React UI | ✅ Redesigned chat UI in `frontend/` (Vite, port 3000, proxies to :8000): chat + citations, approval approve/reject, session list, metrics panel, streaming answers word-by-word (POST /ask/stream, plain /ask fallback), favicon, suggestion chips, CHAT-0001 / REQ-0001 numbers |
 | Agent (LangGraph) | ✅ Planner → retrieval → executor → reviewer (`app/agent/graph.py`) |
 | Knowledge / RAG | ✅ Chunking, embeddings, SQLite vector store, citations; pgvector store behind `DATABASE_URL` |
 | Tools + human approval | ✅ Record lookup, ticket create, email draft; send / refund / delete need approval |
 | Data | ✅ Local SQLite store + in-memory sample records; PostgreSQL + pgvector is the live option when `DATABASE_URL` is set |
-| Operations (tests, Docker, CI) | ✅ 32 pytest tests, ruff clean, evals (10 golden cases, 100%); Docker compose wires api + pgvector db; CI runs lint + tests + evals + live pgvector test |
+| Operations (tests, Docker, CI) | ✅ 39 pytest tests, ruff clean, evals (10 golden cases, 100%); Docker compose wires api + pgvector db, non-root image; CI runs lint + tests + evals + live pgvector test; deployment guide + demo script (Render + Vercel route, not live-deployed) |
 
 Full architecture and the 6-layer diagram are in `docs/architecture.md`
 and in the project document (pages 3–4).
@@ -165,6 +165,16 @@ calls to `http://localhost:8000`, so the backend must be running.
 
 ## Try it
 
+Streaming (word-by-word, then a `done` event with sources):
+
+```bash
+curl -N -X POST http://localhost:8000/ask/stream -H "Content-Type: application/json" ^
+  -d "{\"question\": \"What is the return window for unopened electronics?\"}"
+```
+
+The web UI uses `/ask/stream` and falls back to plain `/ask` if streaming fails.
+
+
 ```bash
 # 1. Ingest the sample documents (3 fictional company docs)
 curl -X POST http://localhost:8000/ingest/sample
@@ -202,14 +212,14 @@ ruff check app tests evals
 python evals/run_evals.py
 ```
 
-Phase 3: 32 tests — 2 health smoke tests, 6 RAG tests (chunking,
+Phase 4: 39 tests — 2 health smoke tests, 6 RAG tests (chunking,
 ingestion, retrieval/citations, no-relevant-doc), 4 agent tests
 (happy path, order lookup + ticket, session memory, /chat alias),
 5 approval-gate tests (blocked without approval, runs after approval,
 reject runs nothing, refund, 404), 4 metrics tests (`/metrics`,
 `/stats`, approval counts, store summary), 5 eval-scoring tests,
 6 mocked pgvector tests (SQL, fallback to SQLite, missing psycopg),
-plus 1 live pgvector test that is skipped unless
+plus 4 streaming tests (`/ask/stream` chunks + `done` event, refund still pauses, session recorded, `/ask` unchanged), 3 numbering tests (sequential CHAT-/REQ- numbers, old session id kept), and 1 live pgvector test that is skipped unless
 `PGVECTOR_TEST_URL` is set. Tests use an in-memory vector store and
 the hash embedding, so they run with no Ollama, no Docker, and no
 network.
@@ -289,14 +299,30 @@ planner → retrieval → executor → reviewer, record-lookup + ticket +
 email-draft tools, human-approval gate for send / refund / delete,
 in-memory session memory (Redis optional), 17 passing tests.
 
-**Phase 3 (this):** agent evals (10-case golden set, 100% accuracy /
+**Phase 3:** agent evals (10-case golden set, 100% accuracy /
 citation coverage / refusal rate), logging + cost tracking
 (`GET /metrics`, `/stats`, local SQLite request log), React chat UI
 (`frontend/`, Vite, port 3000), PostgreSQL + pgvector as the live
 vector store option behind `DATABASE_URL` (SQLite stays the default),
 Docker/CI hardening (compose wires api + pgvector db, Dockerfile
 healthcheck + sample docs, CI runs lint + tests + evals + live
-pgvector test). 32 tests passing, ruff clean.
+pgvector test). 32 tests passing, ruff clean. Verified on
+Mohammad's PC with Ollama (embedding mode `ollama`, 3 sample docs).
 
-**Phase 4:** deployment, demo, staged publishing to GitHub
-— only after Mohammad's final review.
+**Phase 4 (this):** streaming answers (`POST /ask/stream`, SSE,
+word-sized chunks + a final `done` event with sources, tool calls
+and status; the agent composes the full answer first, then streams
+it — not live LLM token streaming yet), favicon for the frontend
+tab (`frontend/public/favicon.svg`, teal AgentWorks mark), a
+redesigned React UI (modern professional look, suggestion chips,
+status pill, metrics grid), sequential chat/request numbers
+(CHAT-0001, REQ-0001 — in-memory counters, restart from 0001 when
+the server restarts; old random session ids still accepted), and
+deployment-ready packaging (non-root Dockerfile, `.dockerignore`,
+`docker-compose.yml` restart policies, `docs/deployment.md` for the
+Render backend + Vercel frontend route, `docs/demo-script.md`).
+**Not live-deployed:** no public URL, no hosting account, no auth
+yet — CORS is wide open, so auth and a CORS restriction must come
+before any real deployment. The final marketing-style README polish
+is still deferred, and the push to `main` is only after Mohammad's
+final review. 39 tests passing, ruff clean.

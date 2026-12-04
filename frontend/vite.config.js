@@ -5,6 +5,7 @@ import react from "@vitejs/plugin-react";
 // The backend must be running: uvicorn app.main:app --port 8000
 const API_PATHS = [
   "/ask",
+  "/ask/stream",
   "/chat",
   "/ingest",
   "/sessions",

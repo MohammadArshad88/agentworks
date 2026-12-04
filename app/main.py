@@ -1,12 +1,17 @@
-"""AgentWorks FastAPI application — Phase 3.
+"""AgentWorks FastAPI application — Phase 4.
 
-What exists in Phase 3:
+What exists in Phase 4:
 - GET /        — service info
 - GET /health — health check (used by Docker / deployment)
 - GET /docs   — automatic OpenAPI docs (FastAPI built-in)
 - POST /ingest, POST /ingest/sample, GET /ingest/status — RAG ingestion
 - POST /ask, POST /chat — LangGraph agent (planner → retrieval →
   executor → reviewer), answers with source citations
+- POST /ask/stream — the same agent run, answer sent as Server-Sent
+  Events in word-sized chunks, then a final event with sources,
+  tool calls, status and any pending approval (Phase 4; the agent
+  composes the full answer first, then streams it — not live LLM
+  token streaming yet)
 - GET /sessions, GET /sessions/{id} — session memory
 - GET /approvals, POST /approvals/{id}/approve|reject — human approval
   gate for sensitive actions (send email, refund, delete)
@@ -14,15 +19,25 @@ What exists in Phase 3:
   use, embedding mode, approval counts)
 - Evals: evals/golden.json + evals/run_evals.py (accuracy, citation
   coverage, refusal-on-no-evidence rate)
-- React chat UI in frontend/ (Vite, port 3000, proxies to :8000)
+- React chat UI in frontend/ (Vite, port 3000, proxies to :8000),
+  streaming answers word-by-word with a plain /ask fallback, and a
+  favicon (frontend/public/favicon.svg)
 - PostgreSQL + pgvector as the live vector store option, behind
   DATABASE_URL; SQLite stays the default
+- Deployment-ready (not live-deployed): non-root Dockerfile,
+  .dockerignore, docs/deployment.md (Render + Vercel route),
+  docs/demo-script.md
 
-What does NOT exist yet (Phase 4):
-- Deployment / live demo
+What does NOT exist yet:
+- A live public deployment (no public URL, no hosting account)
+- Authentication / authorisation — no login, no API key check;
+  CORS is wide open. Add auth and restrict CORS before any real
+  deployment.
+- The final marketing-style README polish (deferred by Mohammad)
 """
 
 from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app import __version__
@@ -40,6 +55,18 @@ app = FastAPI(
     title="AgentWorks",
     description="Production-style AI agent: RAG, tool-calling, human-in-the-loop approval.",
     version=__version__,
+)
+# CORS: the Expo web build runs in a browser on another origin
+# (localhost:8081), so the browser blocks API calls without this.
+# Native mobile apps are not affected by CORS. This is a local demo
+# backend with no auth and sample data only — restrict the origins
+# before any real deployment.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 app.include_router(health_router)
 app.include_router(ingest_router.router)

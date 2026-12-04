@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentworks"
-version = "0.3.0"
-description = "AgentWorks — a production-style AI agent with RAG, tool-calling, and human-in-the-loop approval (Phase 3: evals, metrics, React UI, pgvector option)."
+version = "0.4.0"
+description = "AgentWorks — a production-style AI agent with RAG, tool-calling, and human-in-the-loop approval (Phase 4: streaming answers, favicon, deployment-ready)."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

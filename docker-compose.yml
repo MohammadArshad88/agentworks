@@ -1,14 +1,19 @@
-# AgentWorks — Phase 3
+# AgentWorks — Phase 4 (deployment-ready, not yet live-deployed)
 # Run: docker compose up --build
 # API: http://localhost:8000  |  Docs: http://localhost:8000/docs
-# Frontend (dev only, not in compose): cd frontend && npm install && npm run dev
+# Frontend is NOT in compose: it is deployed separately (Vercel, see
+# docs/deployment.md). For local work: cd frontend && npm install && npm run dev
 #
-# Phase 3 default: the API runs with the local SQLite vector store
+# Phase 4 default: the API runs with the local SQLite vector store
 # (data/vector_store.db) and Ollama on the host, or the hash-embedding
 # fallback if Ollama is not running. The db service below is wired in
 # and the API uses it automatically when DATABASE_URL is set (see
 # .env.example) — but the API still starts if Postgres is down: it
 # logs a warning and falls back to SQLite.
+#
+# Before any public deployment, read docs/deployment.md: there is
+# still no auth, and CORS is wide open. Do not expose this compose
+# stack to the internet as it stands.
 #
 # Ollama in Docker: the api service points OLLAMA_BASE_URL at
 # host.docker.internal, i.e. Ollama running on the host machine
@@ -19,6 +24,7 @@
 services:
   api:
     build: .
+    restart: unless-stopped
     ports:
       - "8000:8000"
     env_file:
@@ -41,6 +47,7 @@ services:
 
   db:  # Phase 3: PostgreSQL + pgvector (live vector store option)
     image: pgvector/pgvector:pg16
+    restart: unless-stopped
     environment:
       POSTGRES_USER: agentworks
       POSTGRES_PASSWORD: agentworks
@@ -55,7 +62,7 @@ services:
       timeout: 5s
       retries: 10
 
-  # redis:  # Phase 4: session memory / cache
+  # redis:  # Session memory / cache — still optional, not the default
   #   image: redis:7-alpine
   #   ports:
   #     - "6379:6379"

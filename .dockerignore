@@ -1,0 +1,19 @@
+# Keep local / secret / bulky files out of the Docker build context.
+.env
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.git/
+.github/
+frontend/node_modules/
+frontend/dist/
+mobile/
+data/vector_store.db
+data/metrics.db
+evals/report.json
+*.db
+pgdata/
+redisdata/
