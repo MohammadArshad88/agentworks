@@ -1,99 +1,138 @@
-# agentworks
+# AgentWorks
 
-A production-style AI agent: answers questions from company documents via
-RAG with source citations, and completes multi-step tasks through tools,
-with human approval for sensitive actions.
+[![CI](https://github.com/MohammadArshad88/agentworks/actions/workflows/ci.yml/badge.svg)](https://github.com/MohammadArshad88/agentworks/actions/workflows/ci.yml)
+[![Python 3.12](https://img.shields.io/badge/python-3.12-blue.svg)](https://www.python.org/downloads/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![LangGraph](https://img.shields.io/badge/LangGraph-agent-1C3C3C.svg)](https://www.langchain.com/langgraph)
+[![React](https://img.shields.io/badge/React-18-61DAFB.svg?logo=react&logoColor=black)](https://react.dev/)
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED.svg?logo=docker&logoColor=white)](https://www.docker.com/)
 
-## Repository name
+**An AI agent that answers customer questions from your own documents — with sources — and does the routine support work, while a human stays in charge of anything risky.**
 
-The repository is named **`agentworks`** — lowercase, one word — everywhere:
-this folder, the Python package name in `pyproject.toml`, the service name
-returned by `/` and `/health`, the Docker image (`agentworks:phase1`), and
-the CI workflow. The display title is "AgentWorks" only in prose.
+AgentWorks is a production-style support agent, not a chatbot demo. A customer asks a question in plain language, the agent finds the answer in the company's own documents and shows exactly where it came from, and when the job needs doing — look up an order, open a ticket, draft an email — it does it. When the job is sensitive, like a refund or sending an email, it stops and waits for a human to approve or reject it. Nothing risky runs on its own.
 
-## Architecture
+> **Status: v0.4.0 — Phase 4 complete, on the `aw_dev` branch.** The agent is
+> built, tested and verified on a local PC with Ollama. It is
+> deployment-ready, but **not live-deployed yet** — there is no public URL.
+> See [docs/deployment.md](docs/deployment.md) for the planned route.
 
-```
-User request → FastAPI API → LangGraph agent (planner → retrieval → executor → reviewer)
-                 → approval gate if sensitive → answer with sources
-```
+## How a business uses it
 
-| Layer | Phase 3 status |
+Every use case below is something the agent actually does today, against
+the sample company documents and records shipped in this repo. Swap in
+your own documents and records, and the same flows work for your business.
+
+**Answer the questions support gets asked all day, instantly and with proof.**
+A customer asks about a return, a delivery time or support hours, and gets
+an answer in seconds, with the document, chunk and score cited underneath
+it — instead of waiting in a queue for an agent to look it up. If the
+documents don't cover the question, the agent says so instead of guessing.
+That is how it saves time: the routine questions stop reaching your team,
+and the ones that do reach them arrive with the context already found.
+
+**Turn a complaint into a ticket without a human touching it.**
+"Customer Ava Patel was charged twice for order ORD-1001, open a ticket."
+The agent looks up the order, confirms the duplicate charge, and opens a
+ticket (`TKT-…`) — the same steps a support agent would take, done in one
+message.
+
+**Keep refunds and emails under human control.**
+"Refund order ORD-1001 for Ava Patel." The agent does not refund. It
+creates an approval request (`APR-0001`) and waits. A human clicks
+Approve and the refund runs exactly once, or clicks Reject and nothing
+runs. Sending an email and deleting a record work the same way. This is
+the part that makes the agent safe to put in front of real customers:
+speed where it is safe, a human where it matters.
+
+**Give every conversation a number you can follow up on.**
+Every new chat is numbered in order — `CHAT-0001`, `CHAT-0002` — and
+every question gets a request number — `REQ-0001`, `REQ-0002` — shown
+in the chat UI. No random letters to copy-paste wrong.
+
+## See it in action
+
+These are the real sample flows, using the three fictional company
+documents and three fictional customers shipped in `data/docs/` and the
+sample records (Ava Patel, Liam Chen, Maya Rao; orders ORD-1001–1003).
+
+| You ask | The agent does |
 |---|---|
-| Interface + API (FastAPI) | ✅ `/`, `/health`, `/docs`, `/ask`, `/ask/stream` (SSE), `/chat`, `/ingest`, `/sessions`, `/approvals`, `/metrics`, `/stats` |
-| React UI | ✅ Redesigned chat UI in `frontend/` (Vite, port 3000, proxies to :8000): chat + citations, approval approve/reject, session list, metrics panel, streaming answers word-by-word (POST /ask/stream, plain /ask fallback), favicon, suggestion chips, CHAT-0001 / REQ-0001 numbers |
-| Agent (LangGraph) | ✅ Planner → retrieval → executor → reviewer (`app/agent/graph.py`) |
-| Knowledge / RAG | ✅ Chunking, embeddings, SQLite vector store, citations; pgvector store behind `DATABASE_URL` |
-| Tools + human approval | ✅ Record lookup, ticket create, email draft; send / refund / delete need approval |
-| Data | ✅ Local SQLite store + in-memory sample records; PostgreSQL + pgvector is the live option when `DATABASE_URL` is set |
-| Operations (tests, Docker, CI) | ✅ 39 pytest tests, ruff clean, evals (10 golden cases, 100%); Docker compose wires api + pgvector db, non-root image; CI runs lint + tests + evals + live pgvector test; deployment guide + demo script (Render + Vercel route, not live-deployed) |
+| What is the return window for unopened electronics? | Answers **60 days**, citing the Returns and Refunds Policy |
+| What is the return window for opened electronics? | Answers **30 days**, citing the same policy |
+| How long does standard shipping take? | Answers **3 to 5 business days**, citing the Shipping Policy |
+| Customer Ava Patel was charged twice for order ORD-1001, open a ticket | Looks up the order and opens a ticket |
+| Refund order ORD-1001 for Ava Patel | Pauses as `awaiting_approval` (`APR-0001`) until a human approves or rejects it |
+| What is the warranty on a Mars rover battery? | Refuses — the documents say nothing about it, so it says it couldn't find anything instead of inventing an answer |
 
-Full architecture and the 6-layer diagram are in `docs/architecture.md`
-and in the project document (pages 3–4).
-
-## Project structure
+## How it works
 
 ```
-agentworks/
-├── app/                  # FastAPI app
-│   ├── main.py           # app factory, routes, error handling
-│   ├── core/
-│   │   ├── config.py     # settings from env vars (pydantic-settings)
-│   │   ├── logging.py    # structured logging setup
-│   │   └── metrics.py    # per-request log (SQLite) + summary
-│   ├── agent/
-│   │   └── graph.py      # LangGraph planner → retrieval → executor → reviewer
-│   ├── rag/              # chunking, embeddings, SQLite + pgvector stores, ingestion, Ollama LLM
-│   ├── tools/
-│   │   └── records.py    # record lookup, tickets, email (sensitive tools flagged)
-│   ├── memory/
-│   │   └── sessions.py   # in-memory session history (Redis optional)
-│   ├── approvals/
-│   │   └── store.py      # human approval gate
-│   └── api/
-│       ├── health.py     # GET /health
-│       ├── ingest.py     # POST /ingest, POST /ingest/sample, GET /ingest/status
-│       ├── ask.py        # POST /ask, POST /chat, GET /sessions
-│       ├── metrics.py    # GET /metrics, GET /stats
-│       └── approvals.py  # GET /approvals, POST /approvals/{id}/approve|reject
-├── data/
-│   └── docs/             # 3 sample company documents (fictional, no real data)
-├── evals/                # golden test set + runner + report
-│   ├── golden.json       # 10 cases (returns, shipping, lookup, ticket, refund, refusal)
-│   └── run_evals.py      # accuracy / citation coverage / refusal rate
-├── frontend/             # React chat UI (Vite, port 3000 → proxies to :8000)
-│   ├── src/App.jsx       # chat, citations, approval buttons, sessions, metrics
-│   └── vite.config.js    # dev server + API proxy
-├── tests/                # pytest suite (health, RAG, agent, approval gate, metrics, evals, pgvector)
-├── docs/
-│   └── architecture.md
-├── Dockerfile
-├── docker-compose.yml    # api + pgvector db wired; redis + ollama documented options
-├── .env.example          # copy to .env; never commit a real .env
-├── requirements.txt
-├── pyproject.toml
-└── .github/workflows/ci.yml
+You → React chat UI → FastAPI API → LangGraph agent
+                                        (Plan → Retrieve → Execute → Review)
+                                          ↓
+              RAG (your documents) · Tools (orders, tickets, email)
+              · Memory (past turns) · Approval gate (a human decides)
 ```
 
-## Setup — run locally
+The agent works in four steps, always in that order: **Plan** — what kind
+of question is this? **Retrieve** — find the matching passages in the
+documents. **Execute** — use a tool if one is needed. **Review** — write
+the answer only from what it actually found, and attach the sources.
 
-Prerequisites: Python 3.11+ (3.12 used here), Git. Docker Desktop for the
-Docker path. Ollama for the LLM / embeddings — optional, see below.
+Full architecture, with the diagram and why each part is there:
+[docs/architecture.md](docs/architecture.md),
+[docs/architecture-diagram-v2.png](docs/architecture-diagram-v2.png),
+[docs/architecture-why-we-use-it.md](docs/architecture-why-we-use-it.md).
+
+## What's inside
+
+| Part | What it does |
+|---|---|
+| **RAG with citations** | Documents are cut into 800-character chunks, embedded, and searched. Every answer cites its document, chunk and score. |
+| **LangGraph agent** | Planner → retrieval → executor → reviewer, in `app/agent/graph.py`. |
+| **Tools + human approval gate** | Safe tools run straight away: look up a customer or order, create a ticket, draft an email. Sensitive tools — send email, refund, delete — pause for approval (`APR-0001`, …). Approve runs once; reject runs nothing; deciding twice is refused. |
+| **Session memory** | Each chat keeps its turns, so follow-up questions still make sense. Redis is an option via `REDIS_URL`. |
+| **React chat UI** | Chat with citations, Approve/Reject buttons, session list, metrics panel, suggestion chips. Answers stream in word by word over `POST /ask/stream`, with a plain `/ask` fallback. |
+| **Metrics and evals** | Every request is timed and logged (`GET /metrics`, `GET /stats`). A 10-case golden set scores accuracy, citation coverage and refusal rate. |
+| **PostgreSQL + pgvector (option)** | Set `DATABASE_URL` and the same store interface runs on Postgres with pgvector. SQLite stays the default; if Postgres can't be reached, it falls back to SQLite with a warning. |
+| **Tests and CI** | 39 tests passing, 1 skipped (the live pgvector test, needs `PGVECTOR_TEST_URL`). Ruff clean. CI runs lint and tests on every push. |
+| **Docker** | Non-root image with a `/health` healthcheck; `docker-compose.yml` wires the API and the pgvector database. |
+
+## The live stack — five pieces
+
+A live deployment needs all five. Locally, the last three run on your own
+PC for free with Ollama; live, the LLM needs a hosted provider, because
+Ollama does not run on Render or Vercel.
+
+| Piece | Local (today) | Live (planned) |
+|---|---|---|
+| Frontend | React/Vite on :3000 | Vercel (free) |
+| Backend | FastAPI on :8000 | Render (free tier) |
+| LLM | Ollama `llama3.1:8b`, local | A hosted model — to be decided, not wired yet |
+| Embeddings | Ollama `nomic-embed-text`, or the built-in hash fallback | Hash fallback, or a hosted embedding model |
+| Database | SQLite file `data/vector_store.db` | SQLite, or free Postgres + pgvector |
+
+See [docs/deployment.md](docs/deployment.md) for the exact route and
+environment variables. Nothing there is deployed yet, and no hosting
+account has been created.
+
+## Quickstart — run it locally
+
+Prerequisites: Python 3.11+ (3.12 used here), Git, Node.js. Ollama is
+recommended for real answers — without it, the agent still works using
+the hash embedding and quoted passages.
 
 ```bash
-git clone -b beta-version https://github.com/MohammadArshad88/agentworks.git
+git clone https://github.com/MohammadArshad88/agentworks.git
 cd agentworks
+git checkout aw_dev
 copy .env.example .env        # Windows; on macOS/Linux: cp .env.example .env
 python -m venv .venv
 .venv\Scripts\activate        # Windows; on macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 ```
 
-### Ollama (optional, recommended)
-
-Phase 2 works without Ollama — it falls back to a local hash embedding
-and answers quoted from the retrieved passages. With Ollama running,
-it uses real embeddings and drafts answers with the local model.
+### Ollama
 
 1. Install Ollama: https://ollama.com/download
 2. Pull the models:
@@ -101,71 +140,48 @@ it uses real embeddings and drafts answers with the local model.
    ollama pull llama3.1:8b
    ollama pull nomic-embed-text
    ```
-3. Make sure Ollama is running (`http://localhost:11434`). Check it in
-   the API: `GET /ingest/status` shows `ollama_reachable` and the
-   `embedding_mode` (`ollama` or `hash`).
+3. In `.env`, set the embedding size to match Ollama's model
+   (**before the first ingest**):
+   ```
+   EMBEDDING_DIM=768
+   ```
+   Leave it at 384 only if you are using the hash embedding fallback.
+4. Make sure Ollama is running (`http://localhost:11434`).
+   `GET /ingest/status` shows `ollama_reachable` and `embedding_mode`
+   (`ollama` or `hash`).
 
-## Run
+### Run it
 
 ```bash
-# Development server (auto-reload)
+# Terminal 1 — backend
 uvicorn app.main:app --reload --port 8000
+
+# Terminal 2 — frontend
+cd frontend
+npm install
+npm run dev
 ```
 
-Then open:
-
-- API: http://localhost:8000
-- Health: http://localhost:8000/health → `{"status": "ok", ...}`
-- API docs: http://localhost:8000/docs
+Open http://localhost:3000 for the chat UI,
+http://localhost:8000/docs to try the API, and
+http://localhost:8000/health — it should return
+`{"status": "ok", "version": "0.4.0"}`.
 
 ### With Docker
 
 ```bash
 docker compose up --build
-# API at http://localhost:8000 — same endpoints as above
-# Postgres (pgvector) at localhost:5432
+# API at http://localhost:8000, Postgres (pgvector) at localhost:5432
 ```
 
-`docker compose up` starts the API and the PostgreSQL + pgvector
-database. By default the API still uses the local SQLite store — set
+By default the API still uses the local SQLite store. Set
 `DATABASE_URL=postgresql://agentworks:agentworks@localhost:5432/agentworks`
-in `.env` (see `.env.example`) and restart, and the API uses pgvector
-as its live vector store instead. If Postgres is unreachable, the API
-logs a warning and falls back to SQLite rather than failing to start.
-Ollama is expected on the host (`host.docker.internal:11434`); pull
-the models on the host first, or uncomment the `ollama` service in
-`docker-compose.yml` and set `OLLAMA_BASE_URL=http://ollama:11434`.
-
-Docker was not run in this VM (no Docker there); it still needs
-testing on a PC with Docker Desktop.
-
-### React UI
-
-```bash
-# Terminal 1 — backend on :8000 (as above)
-# Terminal 2 — frontend
-cd frontend
-npm install
-npm run dev
-# Open http://localhost:3000
-```
-
-The chat UI shows answers with citations and the tools the agent ran,
-approve/reject buttons when an answer pauses for human approval, the
-session list, and a metrics panel. The Vite dev server proxies API
-calls to `http://localhost:8000`, so the backend must be running.
+in `.env` and restart to use pgvector instead. Ollama is expected on
+the host (`host.docker.internal:11434`); pull the models on the host
+first, or uncomment the `ollama` service in `docker-compose.yml` and
+set `OLLAMA_BASE_URL=http://ollama:11434`.
 
 ## Try it
-
-Streaming (word-by-word, then a `done` event with sources):
-
-```bash
-curl -N -X POST http://localhost:8000/ask/stream -H "Content-Type: application/json" ^
-  -d "{\"question\": \"What is the return window for unopened electronics?\"}"
-```
-
-The web UI uses `/ask/stream` and falls back to plain `/ask` if streaming fails.
-
 
 ```bash
 # 1. Ingest the sample documents (3 fictional company docs)
@@ -173,7 +189,7 @@ curl -X POST http://localhost:8000/ingest/sample
 
 # 2. Ask a knowledge question — answer comes with citations
 curl -X POST http://localhost:8000/ask -H "Content-Type: application/json" ^
-  -d "{\"question\": \"What is the return window for opened electronics?\"}"
+  -d "{\"question\": \"What is the return window for unopened electronics?\"}"
 
 # 3. Ask for a task — the agent looks up the order and opens a ticket
 curl -X POST http://localhost:8000/ask -H "Content-Type: application/json" ^
@@ -189,14 +205,38 @@ curl -X POST http://localhost:8000/approvals/APR-0001/approve
 curl http://localhost:8000/approvals
 ```
 
+Streaming, word by word, then a `done` event with sources:
+
+```bash
+curl -N -X POST http://localhost:8000/ask/stream -H "Content-Type: application/json" ^
+  -d "{\"question\": \"What is the return window for unopened electronics?\"}"
+```
+
 On Windows PowerShell, use `Invoke-RestMethod` instead of `curl`, or
 use the interactive docs at http://localhost:8000/docs.
 
-Sample records the agent can look up: customers CUST-101 Ava Patel,
-CUST-102 Liam Chen, CUST-103 Maya Rao; orders ORD-1001, ORD-1002,
-ORD-1003. All fictional sample data.
+## API
 
-## Tests
+| Method and path | What it does |
+|---|---|
+| `GET /` | Service info and version |
+| `GET /health` | Health check — answers even if the database or AI is down |
+| `GET /docs` | Interactive API docs (FastAPI built-in) |
+| `POST /ingest` | Ingest documents |
+| `POST /ingest/sample` | Ingest the 3 sample documents |
+| `GET /ingest/status` | Docs/chunks, embedding mode, whether Ollama is reachable |
+| `POST /ask` | Ask one question; returns the answer, citations, tool calls, `session_id` (`CHAT-0001`, …) and `request_id` (`REQ-0001`, …) |
+| `POST /ask/stream` | Same as `/ask`, streamed as server-sent events |
+| `POST /chat` | Ask within a session (alias of `/ask` with session memory) |
+| `GET /sessions` | List sessions |
+| `GET /sessions/{session_id}` | History for one session |
+| `GET /approvals` | List approval requests |
+| `GET /approvals/{approval_id}` | One approval request |
+| `POST /approvals/{approval_id}/approve` | Run the paused action (exactly once) |
+| `POST /approvals/{approval_id}/reject` | Drop the paused action (runs nothing) |
+| `GET /metrics`, `GET /stats` | Request counts, latency, LLM use, embedding modes, approval counts |
+
+## Tests, evals and metrics
 
 ```bash
 pytest -q
@@ -204,117 +244,131 @@ ruff check app tests evals
 python evals/run_evals.py
 ```
 
-Phase 4: 39 tests — 2 health smoke tests, 6 RAG tests (chunking,
-ingestion, retrieval/citations, no-relevant-doc), 4 agent tests
-(happy path, order lookup + ticket, session memory, /chat alias),
-5 approval-gate tests (blocked without approval, runs after approval,
-reject runs nothing, refund, 404), 4 metrics tests (`/metrics`,
-`/stats`, approval counts, store summary), 5 eval-scoring tests,
-6 mocked pgvector tests (SQL, fallback to SQLite, missing psycopg),
-plus 4 streaming tests (`/ask/stream` chunks + `done` event, refund still pauses, session recorded, `/ask` unchanged), 3 numbering tests (sequential CHAT-/REQ- numbers, old session id kept), and 1 live pgvector test that is skipped unless
-`PGVECTOR_TEST_URL` is set. Tests use an in-memory vector store and
-the hash embedding, so they run with no Ollama, no Docker, and no
-network.
-
-## Evals
-
-```bash
-python evals/run_evals.py
-```
-
-Runs the 10-case golden set in `evals/golden.json` (return windows
-30d opened / 60d unopened, shipping, order lookup, duplicate-charge
-ticket, refund pausing for approval, support hours, damaged-item
-ticket, and one question with no evidence that must be refused) and
-writes `evals/report.json`. Latest run: accuracy 100%, citation
-coverage 100%, refusal rate 100%. CI fails the run if accuracy or
-citation coverage drops below 80% or refusal rate below 100%.
-Details in `evals/README.md`.
-
-## Metrics / cost tracking
-
-Every `/ask` and `/chat` run is logged to a local SQLite file
-(`data/metrics.db`, gitignored) with latency, whether the LLM was
-used, the embedding mode, retrieval scores, and tool calls, and a
-matching `request_log` line goes to stdout.
-
-```bash
-curl http://localhost:8000/metrics
-# {"requests": 1, "avg_latency_ms": 134.33, "llm_used_requests": 0,
-#  "embedding_modes": {"hash": 1}, "approvals": {"pending": 0, ...},
-#  "recent": [{...}]}
-```
-
-`GET /stats` returns the same summary. No external service is
-involved; with Ollama running locally there is no per-request cost
-to track beyond latency and LLM use.
+- **Tests: 39 passing, 1 skipped.** 2 health, 6 RAG, 4 agent,
+  5 approval-gate, 4 metrics, 5 eval-scoring, 6 mocked pgvector,
+  4 streaming, 3 numbering — plus 1 live pgvector test, skipped
+  unless `PGVECTOR_TEST_URL` is set. Tests use an in-memory vector
+  store and the hash embedding, so they run with no Ollama, no Docker
+  and no network.
+- **Evals: 10/10** — 100% accuracy, 100% citation coverage, 100%
+  refusal rate on the 10-case golden set in `evals/golden.json`
+  (return windows, shipping, order lookup, duplicate-charge ticket,
+  refund pausing for approval, support hours, damaged-item ticket,
+  and one question with no evidence that must be refused).
+  Run locally with `python evals/run_evals.py`; it writes
+  `evals/report.json` and fails if accuracy or citation coverage
+  drops below 80% or refusal rate below 100%.
+- **Metrics:** every `/ask` and `/chat` run is logged to a local
+  SQLite file (`data/metrics.db`, gitignored) with latency, whether
+  the LLM was used, the embedding mode, retrieval scores and tool
+  calls. With Ollama running locally there is no per-request cost
+  beyond latency and LLM use.
 
 ## Configuration
 
 All settings come from environment variables (see `.env.example`).
-Phase 3 uses `APP_NAME`, `ENVIRONMENT`, `LOG_LEVEL`, `API_HOST`,
-`API_PORT`, plus `LLM_PROVIDER` (default `ollama`), `LLM_MODEL`
-(default `llama3.1:8b`), `OLLAMA_BASE_URL`
-(default `http://localhost:11434`), `OLLAMA_EMBEDDING_MODEL`
-(default `nomic-embed-text`), `EMBEDDING_MODE` (`auto` | `ollama` |
-`hash`), `EMBEDDING_DIM` (384 for the hash embedding, 768 for
-`nomic-embed-text` — must match the embedder, and is the pgvector
-column width when `DATABASE_URL` is set), `VECTOR_STORE_PATH`
-(default `data/vector_store.db`), `TOP_K` (default 4),
-`METRICS_DB_PATH` (default `data/metrics.db`), and `DATABASE_URL`
-(unset by default — set it to a Postgres URL to use the pgvector
-store; a missing LLM key does **not** stop the API from starting,
-and Ollama needs no key at all).
+Never commit a real `.env`.
 
-## PostgreSQL + pgvector
+| Setting | Default | Notes |
+|---|---|---|
+| `APP_NAME` | `agentworks` | Service name in `/` and `/health` |
+| `ENVIRONMENT` | `development` | |
+| `LOG_LEVEL` | `INFO` | |
+| `API_HOST`, `API_PORT` | `0.0.0.0`, `8000` | |
+| `LLM_PROVIDER` | `ollama` | `ollama` \| `openai` \| `anthropic` |
+| `LLM_MODEL` | `llama3.1:8b` | |
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | |
+| `OLLAMA_EMBEDDING_MODEL` | `nomic-embed-text` | |
+| `EMBEDDING_MODE` | `auto` | `auto` \| `ollama` \| `hash` |
+| `EMBEDDING_DIM` | `384` | 384 for hash, 768 for `nomic-embed-text`. Must match the embedder, and is the pgvector column width when `DATABASE_URL` is set. Change it before first ingest. |
+| `VECTOR_STORE_PATH` | `data/vector_store.db` | |
+| `TOP_K` | `4` | Passages retrieved per question |
+| `METRICS_DB_PATH` | `data/metrics.db` | |
+| `DATABASE_URL` | *(unset)* | Set to a Postgres URL to use the pgvector store |
+| `REDIS_URL` | *(unset)* | Set to use Redis for session memory |
 
-`app/rag/pgvector_store.py` implements the same store interface as
-the SQLite store (`add_chunks`, `search`, counts), so the agent and
-API never know which store is behind them. It is selected in
-`app/state.py`: `DATABASE_URL` set → pgvector tried first, falling
-back to SQLite with a warning if Postgres cannot be reached;
-`DATABASE_URL` unset → SQLite. The schema is one `chunks` table with
-a `vector(dim)` column, ranked with pgvector cosine distance
-(`<=>`). `docker-compose.yml` runs the `pgvector/pgvector:pg16`
-database; CI runs the live round-trip test against it. Postgres is
-never required to run the API.
+A missing LLM key does not stop the API from starting, and Ollama
+needs no key at all.
 
-## What Phase 3 covers vs what comes next
+## Project structure
 
-**Phase 1:** project scaffold, FastAPI skeleton with health/docs,
-env-based config, logging, error handling, Docker + compose skeleton,
-CI skeleton, passing smoke tests. Verified on Mohammad's PC.
+```
+agentworks/
+├── app/                  # FastAPI app
+│   ├── main.py           # app factory, routes, error handling
+│   ├── core/             # config, logging, per-request metrics
+│   ├── agent/            # LangGraph planner → retrieval → executor → reviewer
+│   ├── rag/              # chunking, embeddings, SQLite + pgvector stores, ingestion, Ollama LLM
+│   ├── tools/            # record lookup, tickets, email (sensitive tools flagged)
+│   ├── memory/           # in-memory session history (Redis optional)
+│   ├── approvals/        # human approval gate
+│   └── api/              # health, ingest, ask, metrics, approvals endpoints
+├── data/docs/            # 3 sample company documents (fictional, no real data)
+├── evals/                # 10-case golden set + runner
+├── frontend/             # React chat UI (Vite, port 3000 → proxies to :8000)
+├── mobile/               # Expo React Native app (chat, approvals, sessions, metrics, voice)
+├── tests/                # pytest suite
+├── docs/
+│   ├── architecture.md           # full architecture
+│   ├── architecture-diagram-v2.png
+│   ├── architecture-why-we-use-it.md
+│   ├── user-manual.md            # for anyone using AgentWorks
+│   ├── developer-manual.md       # for a developer continuing it
+│   ├── deployment.md             # Render + Vercel route (not live yet)
+│   └── demo-script.md            # the demo, step by step
+├── Dockerfile
+├── docker-compose.yml    # api + pgvector db
+├── .env.example          # copy to .env; never commit a real .env
+├── requirements.txt
+└── pyproject.toml
+```
 
-**Phase 2:** RAG ingestion + search with citations (SQLite
-vector store, Ollama embeddings with a local hash fallback), LangGraph
-planner → retrieval → executor → reviewer, record-lookup + ticket +
-email-draft tools, human-approval gate for send / refund / delete,
-in-memory session memory (Redis optional), 17 passing tests.
+## Docs
 
-**Phase 3:** agent evals (10-case golden set, 100% accuracy /
-citation coverage / refusal rate), logging + cost tracking
-(`GET /metrics`, `/stats`, local SQLite request log), React chat UI
-(`frontend/`, Vite, port 3000), PostgreSQL + pgvector as the live
-vector store option behind `DATABASE_URL` (SQLite stays the default),
-Docker/CI hardening (compose wires api + pgvector db, Dockerfile
-healthcheck + sample docs, CI runs lint + tests + evals + live
-pgvector test). 32 tests passing, ruff clean. Verified on
-Mohammad's PC with Ollama (embedding mode `ollama`, 3 sample docs).
+- **User Manual** — [docs/user-manual.md](docs/user-manual.md):
+  using the web UI and the mobile app, asking questions, approvals,
+  sessions, metrics, troubleshooting.
+- **Developer Manual** — [docs/developer-manual.md](docs/developer-manual.md):
+  setup, architecture, the LangGraph agent, the RAG flow, how to add
+  a tool, the approval gate, memory, metrics, evals, the full API
+  reference, CI and the contribution workflow.
+- **Architecture** — [docs/architecture.md](docs/architecture.md)
+  and [docs/architecture-why-we-use-it.md](docs/architecture-why-we-use-it.md).
+- **Deployment** — [docs/deployment.md](docs/deployment.md).
+- **Demo script** — [docs/demo-script.md](docs/demo-script.md).
 
-**Phase 4 (this):** streaming answers (`POST /ask/stream`, SSE,
-word-sized chunks + a final `done` event with sources, tool calls
-and status; the agent composes the full answer first, then streams
-it — not live LLM token streaming yet), favicon for the frontend
-tab (`frontend/public/favicon.svg`, teal AgentWorks mark), a
-redesigned React UI (modern professional look, suggestion chips,
-status pill, metrics grid), sequential chat/request numbers
-(CHAT-0001, REQ-0001 — in-memory counters, restart from 0001 when
-the server restarts; old random session ids still accepted), and
-deployment-ready packaging (non-root Dockerfile, `.dockerignore`,
-`docker-compose.yml` restart policies, `docs/deployment.md` for the
-Render backend + Vercel frontend route, `docs/demo-script.md`).
-**Not live-deployed:** no public URL, no hosting account, no auth
-yet — CORS is wide open, so auth and a CORS restriction must come
-before any real deployment. The final marketing-style README polish
-is still deferred, and the push to `main` is only after Mohammad's
-final review. 39 tests passing, ruff clean.
+## What it cannot do yet
+
+- **No live deployment yet.** It runs on your own computer (or a
+  phone connected to it). The deployment guide is written; no public
+  URL exists.
+- **No auth.** The API has no login and no per-user separation, and
+  CORS is wide open (`allow_origins=["*"]`). Add auth and restrict
+  CORS before any real deployment.
+- **Streaming is word-by-word presentation**, not live LLM token
+  streaming: the agent composes the full answer first, then sends it
+  in word-sized chunks over `/ask/stream`.
+- **CHAT-/REQ- counters are in-memory.** They restart from 0001 when
+  the server restarts; old random session ids sent by a client are
+  still accepted.
+- **No real data.** The repo ships fictional documents, customers and
+  orders only. Never put real customer data, real orders or real
+  email credentials into a copy of it.
+
+## Built in phases
+
+- **Phase 1:** scaffold — FastAPI skeleton, health/docs, env config,
+  logging, Docker + CI skeleton. Verified on a local PC.
+- **Phase 2:** RAG with citations, LangGraph agent, tools, human
+  approval gate, session memory. 17 tests. Verified on a local PC
+  with Ollama.
+- **Phase 3:** evals, logging/cost tracking, React chat UI,
+  PostgreSQL + pgvector option, Docker/CI hardening. 32 tests.
+- **Phase 4:** streaming answers, favicon, redesigned React UI,
+  sequential CHAT-/REQ- numbers, deployment-ready packaging.
+  39 tests, evals 10/10. Verified on a local PC with Ollama
+  (embedding mode `ollama`, 3 sample docs).
+
+The repo is named **`agentworks`** — lowercase, one word — everywhere:
+this folder, the Python package, the service name in `/` and `/health`,
+and the Docker image. The display title is "AgentWorks" only in prose.
