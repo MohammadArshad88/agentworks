@@ -11,7 +11,7 @@
 
 AgentWorks is a production-style support agent, not a chatbot demo. A customer asks a question in plain language, the agent finds the answer in the company's own documents and shows exactly where it came from, and when the job needs doing — look up an order, open a ticket, draft an email — it does it. When the job is sensitive, like a refund or sending an email, it stops and waits for a human to approve or reject it. Nothing risky runs on its own.
 
-> **Status: v0.4.0 — Phase 4 complete, on the `aw_dev` branch.** The agent is
+> **Status: v0.4.0 — Phase 4 complete, on the `main` branch.** The agent is
 > built, tested and verified on a local PC with Ollama. It is
 > deployment-ready, but **not live-deployed yet** — there is no public URL.
 > See [docs/deployment.md](docs/deployment.md) for the planned route.
@@ -116,6 +116,141 @@ See [docs/deployment.md](docs/deployment.md) for the exact route and
 environment variables. Nothing there is deployed yet, and no hosting
 account has been created.
 
+## Deploy live
+
+This is the planned live route — Render for the backend, Vercel for
+the frontend, Groq for the LLM, all on free tiers, no money spent.
+It is **not deployed yet**. Live deployment will happen another day.
+
+**Honest note — read this before you start:** two pieces of wiring
+are **not yet built in the code**, so this is not a one-click deploy
+from this README. The Groq provider is not in the code yet — Ollama
+is still the only LLM provider wired up (`ollama | openai |
+anthropic` in `app/core/config.py`), and there is no `GROQ_API_KEY`
+setting. And the frontend has no `VITE_API_URL` setting yet — it
+still proxies API calls to `http://localhost:8000` in the Vite dev
+server (`frontend/vite.config.js`). Both need to be added first
+(Groq as a provider next to Ollama, and a `VITE_API_URL` setting so
+the live frontend talks to the Render backend), then tested locally,
+and only then do the steps below work end to end. The full guide in
+[docs/deployment.md](docs/deployment.md) says the same thing.
+
+### The five pieces, live
+
+| Piece | Live service | Cost |
+|---|---|---|
+| Frontend | React/Vite → Vercel | Free |
+| Backend | FastAPI → Render | Free tier |
+| LLM | Groq, model `openai/gpt-oss-20b` | Free, no credit card |
+| Embeddings | Built-in hash fallback (`EMBEDDING_MODE=hash`, `EMBEDDING_DIM=384`) | Free, no key needed |
+| Database | SQLite (default), or Neon free Postgres + pgvector | Free |
+
+**LLM — Groq.** Get a free key at console.groq.com (sign up, API
+Keys → Create API Key, name it `agentworks-live`). Copy the key
+starting `gsk_...` — you only see it once. **Never put it in code
+or in GitHub.** It goes only in your local `.env` for testing and in
+Render's environment variables for live. Free limits on
+`openai/gpt-oss-20b`: 30 requests a minute, 1,000 requests a day,
+200,000 tokens a day — plenty for a portfolio demo. The old Llama
+models are no longer on Groq's free tier, which is why this project
+uses `gpt-oss-20b`.
+
+**Embeddings.** The simplest free choice is the hash fallback
+already in the code: `EMBEDDING_MODE=hash`, `EMBEDDING_DIM=384`.
+Retrieval and citations still work, and no key is needed. The other
+free option is Google Gemini's embedding model (free tier), if real
+embeddings are wanted later. Set the embedding size **before the
+first ingest** — it is the vector width, and changing it afterwards
+means deleting the store and re-ingesting.
+
+**Database.** SQLite is the default and needs no setup, but on
+Render's free tier the disk is ephemeral — ingested documents are
+lost on a restart or redeploy, so re-run `POST /ingest/sample`
+after each deploy. For a database that survives restarts, use Neon
+free Postgres + pgvector: create a project at neon.tech, copy the
+connection string, and set it as `DATABASE_URL`. Keep
+`EMBEDDING_DIM=384` with the hash embedding — that is also the
+pgvector column width.
+
+### Step 1 — Backend on Render
+
+1. Go to render.com and sign up with GitHub.
+2. **New → Web Service** → connect this repo,
+   `MohammadArshad88/agentworks`.
+3. Branch: `main` (the finished production version).
+4. Settings: Runtime **Python**, Build Command
+   `pip install -r requirements.txt`, Start Command
+   `uvicorn app.main:app --host 0.0.0.0 --port $PORT`, Instance
+   Type **Free**, Health Check Path `/health`.
+5. Environment variables — add these exactly:
+   ```
+   ENVIRONMENT=production
+   LOG_LEVEL=INFO
+   LLM_PROVIDER=groq
+   LLM_MODEL=openai/gpt-oss-20b
+   GROQ_API_KEY=gsk_paste_your_key_here
+   EMBEDDING_MODE=hash
+   EMBEDDING_DIM=384
+   DATABASE_URL=postgresql://... (only if you set up Neon; leave it out for SQLite)
+   ```
+6. Click **Create Web Service**. The first build takes a few
+   minutes. Save the URL, like
+   `https://agentworks-xxxx.onrender.com`.
+
+Free-tier warning: Render sleeps after about 15 minutes with no
+traffic, so the first visit after a pause takes about 50 seconds to
+wake up. One free service running all month fits inside the 750
+free hours.
+
+Check it: open `https://agentworks-xxxx.onrender.com/health` — it
+should return `{"status": "ok", "version": "0.4.0"}`.
+
+### Step 2 — Frontend on Vercel
+
+1. Go to vercel.com and sign up with GitHub.
+2. **Add New → Project** → import
+   `MohammadArshad88/agentworks`.
+3. Settings: Framework Preset **Vite**, Root Directory `frontend`,
+   Build Command `npm run build`, Output Directory `dist`.
+4. Environment variable:
+   ```
+   VITE_API_URL=https://agentworks-xxxx.onrender.com
+   ```
+   Use the exact Render URL from Step 1, with **no trailing
+   slash**.
+5. Click **Deploy**. You will get a URL like
+   `https://agentworks-xxxx.vercel.app`.
+
+### Step 3 — Test it live
+
+1. Open the Vercel URL.
+2. Click **Ingest sample docs** — it should say 3 docs, 3 chunks.
+3. Ask: *"What is the return window for unopened electronics?"* —
+   it should answer **60 days**, with a citation, header
+   **CHAT-0001**.
+4. Ask: *"Refund order ORD-1001 for Ava Patel"* — it should pause
+   for approval, then approve it from the Approvals tab.
+5. Check the answer streams in word by word, and check
+   `/health` on the Render URL shows `0.4.0`.
+
+If the frontend shows an error, check `VITE_API_URL` first — no
+trailing slash — and redeploy Vercel after changing it.
+
+### Warnings before going live
+
+- **No auth yet, and CORS is wide open**
+  (`allow_origins=["*"]` in `app/main.py`). Anyone with the URL can
+  ask questions, ingest documents and approve refunds. That is fine
+  for a portfolio demo with fictional data, but do not put any real
+  customer data in it.
+- **Sample data only.** The three documents and three customers /
+  orders are fictional. Never put real customer data, real orders or
+  real email credentials into a deployed copy.
+- **No secrets in the repo.** Keys and passwords go in the hosting
+  dashboard's environment variables only, never in code, never in a
+  committed `.env`. `.env` is gitignored; `.env.example` holds
+  placeholders only.
+
 ## Quickstart — run it locally
 
 Prerequisites: Python 3.11+ (3.12 used here), Git, Node.js. Ollama is
@@ -125,7 +260,7 @@ the hash embedding and quoted passages.
 ```bash
 git clone https://github.com/MohammadArshad88/agentworks.git
 cd agentworks
-git checkout aw_dev
+# Clone defaults to main, the finished production version.
 copy .env.example .env        # Windows; on macOS/Linux: cp .env.example .env
 python -m venv .venv
 .venv\Scripts\activate        # Windows; on macOS/Linux: source .venv/bin/activate
