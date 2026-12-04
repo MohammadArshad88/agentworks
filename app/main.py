@@ -36,6 +36,8 @@ What does NOT exist yet:
 - The final marketing-style README polish (deferred by Mohammad)
 """
 
+import inspect
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -51,10 +53,28 @@ from app.core.logging import setup_logging
 
 logger = setup_logging(settings.log_level)
 
+# FastAPI 0.162+ ships native OpenTelemetry telemetry, but its
+# telemetry code calls opentelemetry's get_logger() with positional
+# arguments that opentelemetry-api 1.46 does not accept, so every
+# request crashes with "get_logger() takes 1 positional argument".
+# That is what broke CI on 2026-12-04 (FastAPI 0.165.1, 25 tests
+# failed, install and lint still passed). AgentWorks does not use
+# OpenTelemetry — it has its own /metrics log — so telemetry is
+# switched off here. The guard keeps older FastAPI versions working
+# too: they have no "telemetry" argument, so nothing is passed.
+_fastapi_kwargs: dict = {}
+if "telemetry" in inspect.signature(FastAPI.__init__).parameters:
+    _fastapi_kwargs["telemetry"] = {
+        "tracing": False,
+        "metrics": False,
+        "logs": False,
+    }
+
 app = FastAPI(
     title="AgentWorks",
     description="Production-style AI agent: RAG, tool-calling, human-in-the-loop approval.",
     version=__version__,
+    **_fastapi_kwargs,
 )
 # CORS: the Expo web build runs in a browser on another origin
 # (localhost:8081), so the browser blocks API calls without this.
