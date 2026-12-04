@@ -1,0 +1,82 @@
+# AgentWorks — Phase 4 (deployment-ready, not yet live-deployed)
+# Run: docker compose up --build
+# API: http://localhost:8000  |  Docs: http://localhost:8000/docs
+# Frontend is NOT in compose: it is deployed separately (Vercel, see
+# docs/deployment.md). For local work: cd frontend && npm install && npm run dev
+#
+# Phase 4 default: the API runs with the local SQLite vector store
+# (data/vector_store.db) and Ollama on the host, or the hash-embedding
+# fallback if Ollama is not running. The db service below is wired in
+# and the API uses it automatically when DATABASE_URL is set (see
+# .env.example) — but the API still starts if Postgres is down: it
+# logs a warning and falls back to SQLite.
+#
+# Before any public deployment, read docs/deployment.md: there is
+# still no auth, and CORS is wide open. Do not expose this compose
+# stack to the internet as it stands.
+#
+# Ollama in Docker: the api service points OLLAMA_BASE_URL at
+# host.docker.internal, i.e. Ollama running on the host machine
+# (ollama pull llama3.1:8b && ollama pull nomic-embed-text). On Linux
+# that hostname needs an extra host entry — compose adds it below.
+# Alternatively, uncomment the ollama service and set
+# OLLAMA_BASE_URL=http://ollama:11434.
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - ENVIRONMENT=${ENVIRONMENT:-development}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
+      # Postgres is the live store when set; empty keeps SQLite.
+      - DATABASE_URL=${DATABASE_URL:-}
+      # Ollama on the host (default); override to http://ollama:11434
+      # when using the ollama service below.
+      - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - ./data:/app/data
+
+  db:  # Phase 3: PostgreSQL + pgvector (live vector store option)
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: agentworks
+      POSTGRES_PASSWORD: agentworks
+      POSTGRES_DB: agentworks
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U agentworks -d agentworks"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # redis:  # Session memory / cache — still optional, not the default
+  #   image: redis:7-alpine
+  #   ports:
+  #     - "6379:6379"
+  #   volumes:
+  #     - redisdata:/data
+
+  # ollama:  # Optional: Ollama in Docker instead of on the host
+  #   image: ollama/ollama:latest
+  #   ports:
+  #     - "11434:11434"
+  #   volumes:
+  #     - ollama_data:/root/.ollama
+
+volumes:
+  pgdata:
+#   redisdata:
+#   ollama_data:

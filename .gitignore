@@ -1,0 +1,31 @@
+# Secrets / env
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+dist/
+build/
+
+# Data / local services (Phase 2+)
+data/*.pdf
+data/*.txt
+data/vector_store.db
+data/metrics.db
+evals/report.json
+frontend/node_modules/
+frontend/dist/
+pgdata/
+redisdata/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
