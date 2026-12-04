@@ -11,7 +11,7 @@
 
 AgentWorks is a production-style support agent, not a chatbot demo. A customer asks a question in plain language, the agent finds the answer in the company's own documents and shows exactly where it came from, and when the job needs doing — look up an order, open a ticket, draft an email — it does it. When the job is sensitive, like a refund or sending an email, it stops and waits for a human to approve or reject it. Nothing risky runs on its own.
 
-> **Status: v0.4.0 — Phase 4 complete, on the `aw_dev` branch.** The agent is
+> **Status: v0.4.0 — Phase 4 complete, on the `main` branch.** The agent is
 > built, tested and verified on a local PC with Ollama. It is
 > deployment-ready, but **not live-deployed yet** — there is no public URL.
 > See [docs/deployment.md](docs/deployment.md) for the planned route.
@@ -260,7 +260,7 @@ the hash embedding and quoted passages.
 ```bash
 git clone https://github.com/MohammadArshad88/agentworks.git
 cd agentworks
-git checkout aw_dev
+# Clone defaults to main, the finished production version.
 copy .env.example .env        # Windows; on macOS/Linux: cp .env.example .env
 python -m venv .venv
 .venv\Scripts\activate        # Windows; on macOS/Linux: source .venv/bin/activate
